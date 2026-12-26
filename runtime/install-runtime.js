@@ -35,20 +35,28 @@ const REPO = path.resolve(__dirname, '..');
 
 const fail = message => { console.error(`install-runtime: ${message}`); process.exit(1); };
 
-const resources = path.join(INSTALL, 'resources');
+const resources = fs.existsSync(path.join(INSTALL, 'Contents', 'Resources'))
+  ? path.join(INSTALL, 'Contents', 'Resources')
+  : path.join(INSTALL, 'resources');
 const appDir = path.join(resources, 'app');
 const asarPath = path.join(resources, 'app.asar');
 const pristineAsar = `${asarPath}.pristine`;
 
 function targetZCodeRunning() {
-  if (process.platform !== 'win32' || POC) return false;
-  const exe = path.join(INSTALL, 'ZCode.exe').replace(/'/g, "''");
-  const result = spawnSync('powershell.exe', ['-NoProfile', '-Command',
-    `$target=[IO.Path]::GetFullPath('${exe}').ToLowerInvariant();` +
-    `(Get-CimInstance Win32_Process | Where-Object {` +
-    ` $_.ExecutablePath -and $_.ExecutablePath.ToLowerInvariant() -eq $target } | Measure-Object).Count`],
-  { encoding: 'utf8', windowsHide: true });
-  return result.status === 0 && Number.parseInt(result.stdout.trim(), 10) > 0;
+  if (POC) return false;
+  if (process.platform === 'win32') {
+    const exe = path.join(INSTALL, 'ZCode.exe').replace(/'/g, "''");
+    const result = spawnSync('powershell.exe', ['-NoProfile', '-Command',
+      `$target=[IO.Path]::GetFullPath('${exe}').ToLowerInvariant();` +
+      `(Get-CimInstance Win32_Process | Where-Object {` +
+      ` $_.ExecutablePath -and $_.ExecutablePath.ToLowerInvariant() -eq $target } | Measure-Object).Count`],
+    { encoding: 'utf8', windowsHide: true });
+    return result.status === 0 && Number.parseInt(result.stdout.trim(), 10) > 0;
+  }
+  if (process.platform === 'darwin') {
+    return spawnSync('pgrep', ['-x', 'ZCode'], { stdio: 'ignore' }).status === 0;
+  }
+  return false;
 }
 
 if (targetZCodeRunning()) {
@@ -186,7 +194,7 @@ for (const target of preloadTargets) {
   flatPatch(target.filePath, profile.appSpec[target.specKey], target.targetId,
     target.postconditions, target.targetId);
 }
-const glmPath = path.join(INSTALL, profile.glm.path);
+const glmPath = path.join(resources, profile.glm.path.replace(/^resources[\\/]/, ''));
 if (!fs.existsSync(glmPath)) fail(`glm bundle not found: ${glmPath}`);
 const glmRt = `${glmPath}.rt-pristine`;
 if (fs.existsSync(glmRt) && !fs.readFileSync(glmPath, 'utf8').includes(profile.glm.marker)) {

@@ -23,7 +23,10 @@ if (dirIdx < 0 || !args[dirIdx + 1]) {
   process.exit(1);
 }
 const INSTALL = path.resolve(args[dirIdx + 1]);
-const rtDir = path.join(INSTALL, 'resources', 'app', 'out', '.zcode-runtime');
+const resources = fs.existsSync(path.join(INSTALL, 'Contents', 'Resources'))
+  ? path.join(INSTALL, 'Contents', 'Resources')
+  : path.join(INSTALL, 'resources');
+const rtDir = path.join(resources, 'app', 'out', '.zcode-runtime');
 
 const fail = message => { console.error(`verify-runtime: ${message}`); process.exit(1); };
 if (!fs.existsSync(path.join(rtDir, 'config.json'))) fail('runtime patcher is not installed here');
@@ -82,7 +85,7 @@ for (const target of profile.targets.filter(candidate =>
   addFlatTarget(target.id, path.join(config.appRoot, target.path),
     profile.appSpec[target.specKey], target.postconditions || []);
 }
-addFlatTarget('glm', path.join(path.dirname(config.appRoot), profile.glm.path.replace(/^resources[\\/]/, '')),
+addFlatTarget('glm', path.join(resources, profile.glm.path.replace(/^resources[\\/]/, '')),
   profile.glmSpec.spans, [profile.glm.marker, ...profile.glm.postconditions]);
 
 // delivered output per target, from the last run's log

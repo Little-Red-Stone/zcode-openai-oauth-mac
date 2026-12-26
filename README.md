@@ -2,17 +2,31 @@
 
 **中文** | [English](README_EN.md)
 
-给 [ZCode](https://zcode.z.ai) 桌面版（Windows）内置一个 **OpenAI 模型供应商**：通过 ChatGPT 订阅 OAuth 登录，直接在聊天里使用账号当前获准使用的 GPT 系列模型，并保持原有 Z.ai / BigModel 应用账号身份不变。
+给 [ZCode](https://zcode.z.ai) 桌面版内置一个 **OpenAI 模型供应商**：通过 ChatGPT 订阅 OAuth 登录，直接在聊天里使用账号当前获准使用的 GPT 系列模型，并保持原有 Z.ai / BigModel 应用账号身份不变。
 
 已验证版本：ZCode **3.10.2、3.11.2、3.14.3、3.14.5、3.15.3、3.16.2、3.16.3、3.17.1、3.17.2、3.18.2、4.0.0、4.1.2、4.2.0、4.2.1**。补丁器按精确版本选择兼容性 profile；未知版本不会在部署模式下静默尝试。
 
 ## 一键使用
+
+Windows 使用 `patch.bat`。macOS 使用 `patch.sh`，或直接运行 `node patch.js`。
 
 ```bat
 git clone https://github.com/Bascter-Main/zcode-openai-oauth.git
 cd zcode-openai-oauth
 patch.bat
 ```
+
+macOS:
+
+```sh
+git clone https://github.com/Bascter-Main/zcode-openai-oauth.git
+cd zcode-openai-oauth
+chmod +x patch.sh
+./patch.sh --probe
+./patch.sh --dry-run
+```
+
+macOS 的默认安装路径是 `/Applications/ZCode.app`，也可以通过 `--dir /path/to/ZCode.app` 指定路径。
 
 `patch.bat` 需要系统装有 Node.js ≥ 18；首次运行会按锁文件安装小型 asar 打包依赖。随后一条命令完成：解包 `app.asar` → 按唯一内容锚点打补丁 → 逐文件语法校验 → 重新打包 → 关闭 ZCode → 事务部署 → 重启。
 
@@ -29,7 +43,7 @@ node patch.js --restore    :: 从 hash 校验过的同版本备份恢复官方�
 node patch.js --dir <路径> :: 指定自定义安装目录
 ```
 
-**ZCode 升级后**：官方升级会覆盖补丁。升级完成后重新运行 `patch.bat`。补丁基于**内容锚点**和精确版本 profile（不依赖固定字节偏移），每个锚点必须唯一匹配；若官方实现变了，补丁器会明确报出哪些 target/anchor 失效且不会写出坏包。
+**ZCode 升级后**：官方升级会覆盖补丁。升级完成后重新运行 `patch.bat` 或 `patch.sh`。补丁基于**内容锚点**和精确版本 profile（不依赖固定字节偏移），每个锚点必须唯一匹配；若官方实现变了，补丁器会明确报出哪些 target/anchor 失效且不会写出坏包。
 
 ### 当前功能
 
@@ -102,7 +116,7 @@ node runtime/install-runtime.js --dir "D:\Program Files\ZCode" --restore
 - `profiles/<版本>/glm-spec.json` — agent 运行时 `resources/glm/zcode.cjs` 的 resolver 或内容锚点补丁
 - `transforms/registry.json` — 语义 transform 定义（跨版本可复用的点位定位与插入模板）
 - `package.json` / `package-lock.json` — 锁定补丁器使用的 asar 依赖版本
-- `patch.bat` — Windows 双击入口（首次运行自动安装依赖）
+- `patch.bat` / `patch.sh` — Windows / macOS 入口（首次运行自动安装依赖）
 
 ## 许可证
 

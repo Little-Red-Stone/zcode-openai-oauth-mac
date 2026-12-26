@@ -41,15 +41,37 @@ const OPENAI_PROVIDER_IDS = [
 ];
 
 function runningZCodeInstall() {
-  if (process.platform !== 'win32') return null;
-  const result = spawnSync('powershell.exe', [
-    '-NoProfile',
-    '-Command',
-    '(Get-CimInstance Win32_Process -Filter "Name=\'ZCode.exe\'" | ' +
-      'Select-Object -ExpandProperty ExecutablePath -First 1)',
-  ], { encoding: 'utf8' });
-  const executable = result.status === 0 ? result.stdout.trim() : '';
-  return executable ? path.dirname(executable) : null;
+  if (process.platform === 'win32') {
+    const result = spawnSync('powershell.exe', [
+      '-NoProfile',
+      '-Command',
+      '(Get-CimInstance Win32_Process -Filter "Name=\'ZCode.exe\'" | ' +
+        'Select-Object -ExpandProperty ExecutablePath -First 1)',
+    ], { encoding: 'utf8' });
+    const executable = result.status === 0 ? result.stdout.trim() : '';
+    return executable ? path.dirname(executable) : null;
+  }
+  if (process.platform === 'darwin') {
+    const result = spawnSync('pgrep', ['-x', 'ZCode'], { encoding: 'utf8' });
+    if (result.status !== 0) return null;
+    const pid = result.stdout.trim().split(/\s+/)[0];
+    if (!/^\d+$/.test(pid)) return null;
+    const command = spawnSync('ps', ['-p', pid, '-o', 'command='], { encoding: 'utf8' });
+    const commandLine = command.status === 0 ? command.stdout.trim() : '';
+    const appIndex = commandLine.indexOf('.app/Contents/MacOS/');
+    return appIndex >= 0 ? commandLine.slice(0, appIndex + 4) : null;
+  }
+  return null;
+}
+
+function resourcesPath(install) {
+  const appResources = path.join(install, 'Contents', 'Resources');
+  return fs.existsSync(appResources) ? appResources : path.join(install, 'resources');
+}
+
+function isZCodeInstall(install) {
+  return fs.existsSync(path.join(resourcesPath(install), 'app.asar')) ||
+    fs.existsSync(path.join(resourcesPath(install), 'app', 'package.json'));
 }
 
 function findInstall() {
@@ -58,16 +80,14 @@ function findInstall() {
     process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'ZCode'),
     process.env['ProgramFiles(x86)'] && path.join(process.env['ProgramFiles(x86)'], 'ZCode'),
     process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'ZCode'),
+    '/Applications/ZCode.app',
+    path.join(os.homedir(), 'Applications', 'ZCode.app'),
     ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').flatMap(drive => [
       `${drive}:\\Program Files\\ZCode`,
       `${drive}:\\Program Files (x86)\\ZCode`,
     ]),
   ].filter(Boolean).map(candidate => path.resolve(candidate));
-  const installs = [...new Set(candidates)].filter(candidate =>
-    fs.existsSync(path.join(candidate, 'ZCode.exe')) &&
-    (fs.existsSync(path.join(candidate, 'resources', 'app.asar')) ||
-      fs.existsSync(path.join(candidate, 'resources', 'app', 'package.json')))
-  );
+  const installs = [...new Set(candidates)].filter(isZCodeInstall);
   if (installs.length === 1) return installs[0];
   if (installs.length > 1) {
     throw new Error(`multiple ZCode installs found; pass --dir <path>: ${installs.join(', ')}`);
@@ -76,10 +96,11 @@ function findInstall() {
 }
 
 function installPaths(install) {
-  const resources = path.join(install, 'resources');
+  const resources = resourcesPath(install);
   const glm = path.join(resources, 'glm', 'zcode.cjs');
   return {
     INSTALL: install,
+    RESOURCES: resources,
     ASAR: path.join(resources, 'app.asar'),
     APP_UNPACKED: path.join(resources, 'app.asar.unpacked'),
     BACKUP: path.join(resources, 'app.asar.bak-pristine'),
@@ -92,7 +113,8 @@ function installPaths(install) {
 }
 
 function applyProfilePaths(paths, profile) {
-  const glm = resolveInside(paths.INSTALL, profile.glm.path, `profile ${profile.id} GLM path`);
+  const profilePath = profile.glm.path.replace(/^resources[\\/]/, '');
+  const glm = resolveInside(paths.RESOURCES, profilePath, `profile ${profile.id} GLM path`);
   return {
     ...paths,
     GLM: glm,
@@ -154,7 +176,7 @@ function probeRuntimeInstall(paths, version) {
       if (issue) throw compatibilityError(`${label}: critical semantic invariant failed: ${issue}`);
       check(result.text, target.id);
     }
-    const glmPath = path.join(paths.INSTALL, profile.glm.path);
+    const glmPath = path.join(paths.RESOURCES, profile.glm.path.replace(/^resources[\\/]/, ''));
     const glmSource = fs.existsSync(`${glmPath}.rt-pristine`) ? `${glmPath}.rt-pristine` : glmPath;
     const glmResult = core.applySpansText(fs.readFileSync(glmSource, 'utf8'), profile.glmSpec.spans,
       instancesBySpan, 'glm', { strict: true, label: 'glm' });
@@ -498,22 +520,41 @@ function sleepMs(ms) {
 }
 
 function zcodeRunning() {
-  if (process.platform !== 'win32') return false;
-  const result = spawnSync('tasklist', ['/FI', 'IMAGENAME eq ZCode.exe'], { encoding: 'utf8' });
-  return !!(result.stdout && result.stdout.includes('ZCode.exe'));
+  if (process.platform === 'win32') {
+    const result = spawnSync('tasklist', ['/FI', 'IMAGENAME eq ZCode.exe'], { encoding: 'utf8' });
+    return !!(result.stdout && result.stdout.includes('ZCode.exe'));
+  }
+  if (process.platform === 'darwin') {
+    return spawnSync('pgrep', ['-x', 'ZCode'], { stdio: 'ignore' }).status === 0;
+  }
+  return false;
 }
 
 function killZCode() {
-  if (process.platform !== 'win32') return;
-  spawnSync('taskkill', ['/F', '/IM', 'ZCode.exe'], { stdio: 'ignore' });
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/F', '/IM', 'ZCode.exe'], { stdio: 'ignore' });
+  } else if (process.platform === 'darwin') {
+    spawnSync('pkill', ['-TERM', '-x', 'ZCode'], { stdio: 'ignore' });
+  } else {
+    return;
+  }
   for (let index = 0; index < 20 && zcodeRunning(); index++) sleepMs(500);
-  if (zcodeRunning()) throw new Error('ZCode.exe did not stop; close it manually and run patch.bat again');
+  if (zcodeRunning()) {
+    if (process.platform === 'darwin') spawnSync('pkill', ['-KILL', '-x', 'ZCode'], { stdio: 'ignore' });
+    for (let index = 0; index < 10 && zcodeRunning(); index++) sleepMs(500);
+  }
+  if (zcodeRunning()) throw new Error('ZCode did not stop; close it manually and rerun the patch command');
 }
 
 function startZCode(paths) {
+  const { spawn } = require('child_process');
+  if (process.platform === 'darwin' && paths.INSTALL.endsWith('.app')) {
+    const child = spawn('open', ['-a', paths.INSTALL], { detached: true, stdio: 'ignore' });
+    child.unref();
+    return;
+  }
   const executable = path.join(paths.INSTALL, 'ZCode.exe');
   if (!fs.existsSync(executable)) return;
-  const { spawn } = require('child_process');
   const child = spawn(executable, [], { detached: true, stdio: 'ignore' });
   child.unref();
 }

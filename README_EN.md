@@ -2,17 +2,29 @@
 
 [中文](README.md) | **English**
 
-Adds a built-in **OpenAI model provider** to the [ZCode](https://zcode.z.ai) desktop app for Windows. Sign in with a ChatGPT subscription through OAuth and use the GPT models currently enabled for that account without changing the existing Z.ai or BigModel application identity.
+Adds a built-in **OpenAI model provider** to the [ZCode](https://zcode.z.ai) desktop app. Sign in with a ChatGPT subscription through OAuth and use the GPT models currently enabled for that account without changing the existing Z.ai or BigModel application identity.
 
 Verified versions: ZCode **3.10.2, 3.11.2, 3.14.3, 3.14.5, 3.15.3, 3.16.2, 3.16.3, 3.17.1, 3.17.2, 3.18.2, 4.0.0, 4.1.2, 4.2.0, and 4.2.1**. The patcher selects an exact-version compatibility profile; unknown versions are never attempted silently in deploy mode.
 
 ## Quick Start
+
+Use `patch.bat` on Windows and `patch.sh` on macOS. The Node entry point is available on both platforms.
 
 ```bat
 git clone https://github.com/Bascter-Main/zcode-openai-oauth.git
 cd zcode-openai-oauth
 patch.bat
 ```
+
+On macOS:
+
+```sh
+chmod +x patch.sh
+./patch.sh --probe
+./patch.sh --dry-run
+```
+
+The default macOS installation path is `/Applications/ZCode.app`. Use `--dir /path/to/ZCode.app` for another location.
 
 `patch.bat` requires Node.js 18 or later and installs the small asar packaging dependency from the lockfile on its first run. It then extracts `app.asar`, applies uniquely validated content-anchor patches, checks every modified JavaScript file, repackages the application, closes ZCode, deploys both runtime components transactionally, and restarts ZCode.
 
@@ -29,7 +41,7 @@ node patch.js --restore      :: Restore pristine files from the hash-verified sa
 node patch.js --dir <path>   :: Use a custom ZCode installation directory
 ```
 
-**After a ZCode upgrade:** the official updater will overwrite the patch. Run `patch.bat` again after the upgrade. The patch uses content anchors plus exact-version profiles instead of fixed byte offsets; every anchor must match exactly once. If ZCode changes the relevant implementation, the patcher reports the affected target/anchor and aborts without deploying a partially patched package.
+**After a ZCode upgrade:** the official updater will overwrite the patch. Run `patch.bat` or `patch.sh` again after the upgrade. The patch uses content anchors plus exact-version profiles instead of fixed byte offsets; every anchor must match exactly once. If ZCode changes the relevant implementation, the patcher reports the affected target/anchor and aborts without deploying a partially patched package.
 
 ### Current features
 
@@ -102,7 +114,7 @@ Patches are more than text replacement. Each exact-version profile selects a str
 - `profiles/<version>/glm-spec.json` — resolver or content-anchor patches for the agent runtime at `resources/glm/zcode.cjs`
 - `transforms/registry.json` — semantic transform definitions (version-tolerant site location and insertion templates)
 - `package.json` / `package-lock.json` — locks the asar dependency version used by the patcher
-- `patch.bat` — Windows double-click entry point; installs dependencies automatically on first run
+- `patch.bat` / `patch.sh` — Windows / macOS entry points; install dependencies automatically on first run
 
 ## License
 
